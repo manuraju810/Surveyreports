@@ -56,6 +56,7 @@ button.del{background:transparent;color:var(--bad);border:1px solid var(--bad);p
 <div class="card"><h2>Site details</h2>
 <div class="row"><div><label>Sr No</label><input id="s_sr" inputmode="numeric"></div><div><label>Name</label><input id="s_name" placeholder="Building / site name"></div></div>
 <label>Site ID(s)</label><input id="s_sid" placeholder="Site ID. If there are several sites, separate with commas">
+<label>Video test link (YouTube or MP4, optional)</label><input id="s_vlink" placeholder="Leave empty to use the default YouTube HD video">
 <div class="row"><div><label>Customer</label><input id="s_cust"></div><div><label>Engineer</label><input id="s_surv"></div></div>
 <div class="row"><div><label>Survey date</label><input type="date" id="s_date"></div><div><label>eNB ID</label><input id="s_enb" inputmode="numeric"></div></div>
 <div class="row"><div><label>Latitude</label><input id="s_lat" inputmode="decimal"></div><div><label>Longitude</label><input id="s_lng" inputmode="decimal"></div></div>
@@ -115,7 +116,7 @@ function save(){
     tx.oncomplete=function(){$('saved').textContent='saved'};}catch(e){$('saved').textContent='not saved'}
   },300);
 }
-var sites=['sr','name','cust','surv','date','enb','lat','lng','sid'];
+var sites=['sr','name','cust','surv','date','enb','lat','lng','sid','vlink'];
 function bindSite(){
   sites.forEach(function(k){var el=$('s_'+k);el.value=S.site[k]||(k=='date'?new Date().toISOString().slice(0,10):el.value);S.site[k]=el.value;
     el.oninput=el.onchange=function(){S.site[k]=el.value;save()}});
@@ -180,7 +181,40 @@ async function speedTest(prog){
   var ul=sent*8/1e6/((performance.now()-t0)/1000);
   return {dl:+dl.toFixed(1),ul:+ul.toFixed(1),ping:Math.round(lat[2])};
 }
-function videoTest(rEl,prog){
+function ytId(u){u=String(u||'').trim();var m=u.match(/(?:youtu\.be\/|v=|embed\/|shorts\/)([\w-]{11})/);return m?m[1]:(/^[\w-]{11}$/.test(u)?u:null)}
+function loadYT(){return new Promise(function(res,rej){
+  if(window.YT&&window.YT.Player)return res();
+  var t=document.createElement('script');t.src='https://www.youtube.com/iframe_api';
+  window.onYouTubeIframeAPIReady=res;t.onerror=function(){rej(new Error('cannot load YouTube - no internet?'))};document.head.appendChild(t);
+})}
+function ytTest(id,rEl,prog){
+  return loadYT().then(function(){return new Promise(function(res,rej){
+    var box=document.createElement('div'),inner=document.createElement('div');box.appendChild(inner);
+    box.style.cssText='width:100%;aspect-ratio:16/9;margin-top:6px;background:#000;border-radius:8px;overflow:hidden';
+    rEl.parentNode.insertBefore(box,rEl.nextSibling);
+    var t0=performance.now(),st=null,n=0,ms=0,w0=0,done=false,pl=null,q='-',tm=setTimeout(function(){fin('')},20000);
+    function fin(err){
+      if(done)return;done=true;clearTimeout(tm);if(w0)ms+=performance.now()-w0;
+      try{q=pl.getPlaybackQuality()||q}catch(e){}
+      try{pl.destroy()}catch(e){}
+      box.remove();
+      var r={vs:st==null?null:+(st/1000).toFixed(2),vn:n,vstall:+(ms/1000).toFixed(1),vr:q};
+      if(st==null)rej(new Error(err||'video did not start'));else res(r);
+    }
+    var pv={autoplay:1,mute:1,playsinline:1,controls:0};
+    if(/^https?:/.test(location.origin))pv.origin=location.origin;
+    pl=new YT.Player(inner,{videoId:id,width:'100%',height:'100%',playerVars:pv,events:{
+      onReady:function(e){try{e.target.mute();e.target.setPlaybackQuality('hd1080');e.target.playVideo()}catch(x){}},
+      onStateChange:function(e){
+        if(e.data==1){if(st==null)st=performance.now()-t0;if(w0){ms+=performance.now()-w0;w0=0}try{q=pl.getPlaybackQuality()||q}catch(x){}}
+        else if(e.data==3&&st!=null&&!w0){n++;w0=performance.now()}
+      },
+      onError:function(e){fin('YouTube error '+e.data+' - paste an MP4 link in the Video test link field')}
+    }});
+    prog('Streaming YouTube HD for 20 s (uses mobile data)...');
+  })});
+}
+function mp4Test(src,rEl,prog){
   return new Promise(function(res,rej){
     var v=document.createElement('video');v.muted=true;v.playsInline=true;
     v.style.cssText='width:100%;max-height:170px;background:#000;border-radius:8px;margin-top:6px';
@@ -193,11 +227,16 @@ function videoTest(rEl,prog){
     }
     v.onplaying=function(){if(st==null)st=performance.now()-t0;if(w0){ms+=performance.now()-w0;w0=0}};
     v.onwaiting=function(){if(st!=null&&!w0){n++;w0=performance.now()}};
-    v.onerror=function(){fin('video error')};
+    v.onended=function(){fin('')};
+    v.onerror=function(){fin('video link failed (code '+(v.error?v.error.code:'?')+') - check the link')};
     prog('Streaming video for 15 s (uses mobile data)...');
     rEl.parentNode.insertBefore(v,rEl.nextSibling);
-    v.src=VIDEO_URL;v.play().catch(function(){});
+    v.src=src;v.play().catch(function(){});
   });
+}
+function videoTest(rEl,prog){
+  var link=(S.site.vlink||'').trim()||'https://youtu.be/aqz-KE-bpKQ',id=ytId(link);
+  return id?ytTest(id,rEl,prog):mp4Test(link,rEl,prog);
 }
 function runTest(f,g,kind,c,btn){
   var o=f[g],old=btn.textContent,rEl=c.querySelector('[data-res="'+g+'"]');
