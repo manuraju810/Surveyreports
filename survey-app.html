@@ -2,8 +2,8 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Airtel Survey Report</title>
-<meta name="claude:search" content="A mobile site-survey form for in-building cellular coverage (IBS) and repeater projects. Surveyors add floors, take photos with the phone camera, log signal strength and remarks per floor, collect customer feedback, and print a report. Similar to a field inspection checklist app.">
+<title>Survey Report</title>
+<meta name="claude:search" content="A mobile site-survey form for in-building cellular coverage (IBS) and repeater projects. Engineers add floors, take photos with the phone camera, log signal strength and remarks per floor, collect customer feedback, and print a report. Similar to a field inspection checklist app.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0b6bcb">
 <meta name="mobile-web-app-capable" content="yes">
@@ -45,16 +45,18 @@ button.del{background:transparent;color:var(--bad);border:1px solid var(--bad);p
 .gbox h3{margin:0 0 4px;font-size:15px;color:var(--ac)}
 .row3{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
 .sec2{margin:0;background:transparent;color:var(--ac);border:1px solid var(--ac)}
+.res{font-size:13px;color:var(--mu);margin:6px 0;white-space:pre-line}
 </style>
 </head>
 <body>
 <main>
-<div style="display:flex;align-items:center;gap:10px;margin:8px 0 2px"><img id="logoImg" width="40" height="40" alt="Airtel"><h1 style="margin:0">Airtel Survey Report</h1><span id="saved" style="margin-left:auto"></span></div>
+<div style="display:flex;align-items:center;gap:10px;margin:8px 0 2px"><img id="logoImg" width="40" height="40" alt="Airtel"><h1 style="margin:0">Survey Report</h1><span id="saved" style="margin-left:auto"></span></div>
 <div class="sub">Works offline in your phone’s browser. Data stays on this device.</div>
 
 <div class="card"><h2>Site details</h2>
 <div class="row"><div><label>Sr No</label><input id="s_sr" inputmode="numeric"></div><div><label>Name</label><input id="s_name" placeholder="Building / site name"></div></div>
-<div class="row"><div><label>Customer</label><input id="s_cust"></div><div><label>Surveyor</label><input id="s_surv"></div></div>
+<label>Site ID(s)</label><input id="s_sid" placeholder="Site ID. If there are several sites, separate with commas">
+<div class="row"><div><label>Customer</label><input id="s_cust"></div><div><label>Engineer</label><input id="s_surv"></div></div>
 <div class="row"><div><label>Survey date</label><input type="date" id="s_date"></div><div><label>eNB ID</label><input id="s_enb" inputmode="numeric"></div></div>
 <div class="row"><div><label>Latitude</label><input id="s_lat" inputmode="decimal"></div><div><label>Longitude</label><input id="s_lng" inputmode="decimal"></div></div>
 <div class="bar"><button class="sec" id="loc" type="button">📍 Capture location</button></div>
@@ -65,8 +67,6 @@ button.del{background:transparent;color:var(--bad);border:1px solid var(--bad);p
 
 <div class="card"><h2>Customer feedback</h2>
 <label>Contact name</label><input id="f_name">
-<label>Satisfaction with survey</label>
-<div class="stars" id="stars"></div>
 <label>Comments / requirements</label><textarea id="f_com"></textarea>
 </div>
 
@@ -115,7 +115,7 @@ function save(){
     tx.oncomplete=function(){$('saved').textContent='saved'};}catch(e){$('saved').textContent='not saved'}
   },300);
 }
-var sites=['sr','name','cust','surv','date','enb','lat','lng'];
+var sites=['sr','name','cust','surv','date','enb','lat','lng','sid'];
 function bindSite(){
   sites.forEach(function(k){var el=$('s_'+k);el.value=S.site[k]||(k=='date'?new Date().toISOString().slice(0,10):el.value);S.site[k]=el.value;
     el.oninput=el.onchange=function(){S.site[k]=el.value;save()}});
@@ -126,10 +126,86 @@ function bindSite(){
   $('e_rem').oninput=function(){S.eng.remark=this.value;save()};
   drawStars();
 }
-function drawStars(){
+function drawStars(){return;
   var h='';for(var i=1;i<=5;i++)h+='<button data-r="'+i+'" class="'+(S.fb.rating>=i?'on':'')+'">'+i+'★</button>';
   $('stars').innerHTML=h;
   Array.prototype.forEach.call($('stars').children,function(b){b.onclick=function(){S.fb.rating=+b.dataset.r;drawStars();save()}});
+}
+var VIDEO_URL='https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4';
+function resText(o){
+  var a=[];
+  if(o.dl!=null)a.push('Download '+o.dl+' Mbps');
+  if(o.ul!=null)a.push('Upload '+o.ul+' Mbps');
+  if(o.ping!=null)a.push('Ping '+o.ping+' ms');
+  var s=a.join(' | ');
+  if(o.vs!=null)s+=(s?'\n':'')+'Video: start '+o.vs+' s, stalls '+o.vn+(o.vstall?' ('+o.vstall+' s)':'')+', '+(o.vr||'-');
+  return s||'No speed / video test yet';
+}
+function rt(o){var s=resText(o);return s.indexOf('No speed')==0?'':'\n    '+s.replace(/\n/g,'\n    ')}
+function nat(){var C=window.Capacitor;return !!(C&&C.isNativePlatform&&C.isNativePlatform())}
+function setIn(c,g,k,v){var el=c.querySelector('[data-g="'+g+'"][data-k="'+k+'"]');if(el)el.value=v}
+function autoCapture(f,c){
+  var m=c.querySelector('[data-capmsg]');
+  if(!nat()){m.textContent='Auto capture works only in the installed Android app.';return}
+  m.textContent='Reading signal...';
+  var C=window.Capacitor,P=C.Plugins&&C.Plugins.SignalReader;
+  var p=P?P.read():C.nativePromise('SignalReader','read',{});
+  p.then(function(r){
+    var msg=[];
+    [['g4','lte','4G'],['g5','nr','5G']].forEach(function(t){
+      var x=r[t[1]];
+      if(!x){msg.push('no '+t[2]+' cell');return}
+      ['rsrp','rsrq','sinr'].forEach(function(k){if(x[k]!=null){f[t[0]][k]=String(x[k]);setIn(c,t[0],k,x[k])}});
+      msg.push(t[2]+' RSRP '+(x.rsrp!=null?x.rsrp:'-')+(x.pci!=null?' PCI '+x.pci:''));
+    });
+    if(r.lte&&r.lte.enb!=null&&!S.site.enb){S.site.enb=String(r.lte.enb);$('s_enb').value=S.site.enb}
+    save();m.textContent='Captured: '+msg.join(' | ');
+  },function(e){m.textContent='Could not read signal: '+((e&&e.message)||e)});
+}
+async function speedTest(prog){
+  var B='https://speed.cloudflare.com/',lat=[],i;
+  prog('Testing latency...');
+  for(i=0;i<5;i++){var t=performance.now();await fetch(B+'__down?bytes=0',{cache:'no-store'});lat.push(performance.now()-t)}
+  lat.sort(function(a,b){return a-b});
+  prog('Testing download (uses mobile data)...');
+  var ctl=new AbortController(),bytes=0,t0=performance.now(),tm=setTimeout(function(){ctl.abort()},6000);
+  async function dw(){try{var r=await fetch(B+'__down?bytes=200000000',{cache:'no-store',signal:ctl.signal}),rd=r.body.getReader();for(;;){var x=await rd.read();if(x.done)break;bytes+=x.value.length}}catch(e){}}
+  await Promise.all([dw(),dw(),dw(),dw()]);clearTimeout(tm);
+  if(!bytes)throw new Error('download failed - no internet?');
+  var dl=bytes*8/1e6/((performance.now()-t0)/1000);
+  prog('Testing upload...');
+  var buf=new Uint8Array(1024*1024),sent=0,end=performance.now()+6000;t0=performance.now();
+  async function uw(){while(performance.now()<end){await fetch(B+'__up',{method:'POST',body:buf});sent+=buf.length}}
+  await Promise.all([uw(),uw(),uw(),uw()]);
+  var ul=sent*8/1e6/((performance.now()-t0)/1000);
+  return {dl:+dl.toFixed(1),ul:+ul.toFixed(1),ping:Math.round(lat[2])};
+}
+function videoTest(rEl,prog){
+  return new Promise(function(res,rej){
+    var v=document.createElement('video');v.muted=true;v.playsInline=true;
+    v.style.cssText='width:100%;max-height:170px;background:#000;border-radius:8px;margin-top:6px';
+    var t0=performance.now(),st=null,n=0,ms=0,w0=0,done=false,tm=setTimeout(function(){fin('')},15000);
+    function fin(err){
+      if(done)return;done=true;clearTimeout(tm);if(w0)ms+=performance.now()-w0;
+      var r={vs:st==null?null:+(st/1000).toFixed(2),vn:n,vstall:+(ms/1000).toFixed(1),vr:v.videoWidth?v.videoWidth+'x'+v.videoHeight:'-'};
+      v.pause();v.removeAttribute('src');v.load();v.remove();
+      if(st==null)rej(new Error(err||'video did not start'));else res(r);
+    }
+    v.onplaying=function(){if(st==null)st=performance.now()-t0;if(w0){ms+=performance.now()-w0;w0=0}};
+    v.onwaiting=function(){if(st!=null&&!w0){n++;w0=performance.now()}};
+    v.onerror=function(){fin('video error')};
+    prog('Streaming video for 15 s (uses mobile data)...');
+    rEl.parentNode.insertBefore(v,rEl.nextSibling);
+    v.src=VIDEO_URL;v.play().catch(function(){});
+  });
+}
+function runTest(f,g,kind,c,btn){
+  var o=f[g],old=btn.textContent,rEl=c.querySelector('[data-res="'+g+'"]');
+  function prog(t){rEl.textContent=t}
+  btn.disabled=true;btn.textContent='Running...';
+  (kind=='speed'?speedTest(prog):videoTest(rEl,prog)).then(function(r){
+    Object.keys(r).forEach(function(k){o[k]=r[k]});save();rEl.textContent=resText(o);
+  },function(e){rEl.textContent='Test failed: '+((e&&e.message)||e)}).then(function(){btn.disabled=false;btn.textContent=old});
 }
 function gHtml(f,g,label){
   var o=f[g];
@@ -138,7 +214,7 @@ function gHtml(f,g,label){
   '<div><label>RSRQ (dB)</label><input data-g="'+g+'" data-k="rsrq" placeholder="-10" value="'+esc(o.rsrq)+'"></div>'+
   '<div><label>SINR (dB)</label><input data-g="'+g+'" data-k="sinr" placeholder="12" value="'+esc(o.sinr)+'"></div></div>'+
   '<div class="photos">'+o.shots.map(function(p,j){return'<div class="ph"><img src="'+p+'" alt="'+label+' screenshot '+(j+1)+'"><button data-del="'+g+':'+j+'">\u00d7</button></div>'}).join('')+'</div>'+
-  '<div class="bar"><label class="btn sec2">\ud83d\uddbc\ufe0f Add '+label+' screenshots<input type="file" accept="image/*" multiple hidden data-up="'+g+'"></label></div></div>';
+  '<div class="res" data-res="'+g+'">'+resText(o)+'</div>'+'<div class="bar"><button class="sec" data-test="'+g+':speed">\u26a1 Speed test</button><button class="sec" data-test="'+g+':video">\ud83c\udfac Video test</button></div>'+'<div class="bar"><label class="btn sec2">\ud83d\uddbc\ufe0f Add '+label+' screenshots<input type="file" accept="image/*" multiple hidden data-up="'+g+'"></label></div></div>';
 }
 function arrOf(f,g){return g=='p'?f.photos:f[g].shots}
 function drawFloors(){
@@ -150,7 +226,7 @@ function drawFloors(){
     h+='<div class="card" data-i="'+i+'"><h2>'+esc(f.label||'Floor')+' <span class="badge">'+n+' images</span></h2>'+
     '<div class="row"><div><label>Floor / area</label><input data-k="label" value="'+esc(f.label)+'"></div>'+
     '<div><label>Coverage</label><select data-k="cov">'+['Good','Weak','Very weak','No signal'].map(function(o){return'<option'+(f.cov==o?' selected':'')+'>'+o+'</option>'}).join('')+'</select></div></div>'+
-    gHtml(f,'g4','4G')+gHtml(f,'g5','5G')+
+    '<label>Site ID for this floor (if a different site)</label><input data-k="sid" value="'+esc(f.sid)+'">'+'<div class="bar"><button data-cap>\ud83d\udce1 Auto capture 4G + 5G</button></div><div class="sub" data-capmsg></div>'+gHtml(f,'g4','4G')+gHtml(f,'g5','5G')+
     '<label>Proposed unit location</label><input data-k="loc" placeholder="e.g. riser room" value="'+esc(f.loc)+'">'+
     '<label>Remarks</label><textarea data-k="rem" placeholder="Obstacles, cable route, power, access\u2026">'+esc(f.rem)+'</textarea>'+
     '<label>Site photos</label><div class="photos">'+f.photos.map(function(p,j){return'<div class="ph"><img src="'+p+'" alt="Photo '+(j+1)+'"><button data-del="p:'+j+'">\u00d7</button></div>'}).join('')+'</div>'+
@@ -163,6 +239,8 @@ function drawFloors(){
     var i=+c.dataset.i,f=S.floors[i];
     Array.prototype.forEach.call(c.querySelectorAll('[data-k]'),function(el){el.oninput=el.onchange=function(){var g=el.dataset.g;(g?f[g]:f)[el.dataset.k]=el.value;save()}});
     c.querySelector('[data-rm]').onclick=function(){S.floors.splice(i,1);drawFloors();save()};
+    c.querySelector('[data-cap]').onclick=function(){autoCapture(f,c)};
+    Array.prototype.forEach.call(c.querySelectorAll('[data-test]'),function(b){b.onclick=function(){var q=b.dataset.test.split(':');runTest(f,q[0],q[1],c,b)}});
     Array.prototype.forEach.call(c.querySelectorAll('[data-del]'),function(b){b.onclick=function(){var p=b.dataset.del.split(':');arrOf(f,p[0]).splice(+p[1],1);drawFloors();save()}});
     Array.prototype.forEach.call(c.querySelectorAll('[data-up]'),function(inp){inp.onchange=function(){addPhotos(arrOf(f,inp.dataset.up),this.files);this.value=''}});
   });
@@ -190,21 +268,21 @@ $('addF').onclick=function(){
   var cs=$('floors').querySelectorAll('.card');cs[cs.length-1].scrollIntoView({behavior:'smooth'});
 };
 function text(){
-  var s=S.site,o='AIRTEL SURVEY REPORT\nSr No: '+(s.sr||'')+' | '+(s.name||'')+'\nCustomer: '+(s.cust||'')+' | Surveyor: '+(s.surv||'')+' | Date: '+(s.date||'')+'\neNB ID: '+(s.enb||'')+' | Lat/Long: '+(s.lat||'')+', '+(s.lng||'')+'\n';
+  var s=S.site,o='SURVEY REPORT\nSr No: '+(s.sr||'')+' | '+(s.name||'')+'\nCustomer: '+(s.cust||'')+' | Engineer: '+(s.surv||'')+' | Date: '+(s.date||'')+'\nSite ID: '+(s.sid||'')+' | eNB ID: '+(s.enb||'')+' | Lat/Long: '+(s.lat||'')+', '+(s.lng||'')+'\n';
   S.floors.forEach(function(f){
     var a=f.g4||{},b=f.g5||{};
-    o+='\n['+f.label+'] Coverage: '+f.cov+'\n  4G: RSRP '+(a.rsrp||'-')+' | RSRQ '+(a.rsrq||'-')+' | SINR '+(a.sinr||'-')+'\n  5G: RSRP '+(b.rsrp||'-')+' | RSRQ '+(b.rsrq||'-')+' | SINR '+(b.sinr||'-')+'\n  Unit location: '+(f.loc||'-')+'\n  Remarks: '+(f.rem||'-')+'\n  Images: '+((a.shots||[]).length+(b.shots||[]).length+(f.photos||[]).length)+'\n';
+    o+='\n['+f.label+'] Coverage: '+f.cov+(f.sid?' | Site ID: '+f.sid:'')+'\n  4G: RSRP '+(a.rsrp||'-')+' | RSRQ '+(a.rsrq||'-')+' | SINR '+(a.sinr||'-')+rt(a)+'\n  5G: RSRP '+(b.rsrp||'-')+' | RSRQ '+(b.rsrq||'-')+' | SINR '+(b.sinr||'-')+rt(b)+'\n  Unit location: '+(f.loc||'-')+'\n  Remarks: '+(f.rem||'-')+'\n  Images: '+((a.shots||[]).length+(b.shots||[]).length+(f.photos||[]).length)+'\n';
   });
-  o+='\nCUSTOMER FEEDBACK\n'+(S.fb.name||'-')+' | Rating: '+(S.fb.rating||'-')+'/5\n'+(S.fb.comments||'');
+  o+='\nCUSTOMER FEEDBACK\n'+(S.fb.name||'-')+'\n'+(S.fb.comments||'');
   o+='\n\nENGINEER FINAL REMARK\n'+((S.eng&&S.eng.remark)||'');
   return o;
 }
 $('gen').onclick=function(){
-  var s=S.site,h='<h1 style="display:flex;align-items:center;gap:10px"><img src="'+LOGO+'" width="36" height="36" alt="Airtel"> Airtel Survey Report</h1><div class="card"><b>Sr No '+esc(s.sr)+' \u2014 '+esc(s.name)+'</b><br>Customer: '+esc(s.cust)+' \u00b7 Surveyor: '+esc(s.surv)+' \u00b7 '+esc(s.date)+'<br>eNB ID: '+esc(s.enb)+' · Lat/Long: '+esc(s.lat||'-')+', '+esc(s.lng||'-')+'</div>';
+  var s=S.site,h='<h1 style="display:flex;align-items:center;gap:10px"><img src="'+LOGO+'" width="36" height="36" alt="Airtel"> Survey Report</h1><div class="card"><b>Sr No '+esc(s.sr)+' \u2014 '+esc(s.name)+'</b><br>Customer: '+esc(s.cust)+' \u00b7 Engineer: '+esc(s.surv)+' \u00b7 '+esc(s.date)+'<br>Site ID: '+esc(s.sid||'-')+' \u00b7 eNB ID: '+esc(s.enb)+' · Lat/Long: '+esc(s.lat||'-')+', '+esc(s.lng||'-')+'</div>';
   function im(a){return (a||[]).map(function(p){return'<img src="'+p+'" alt="">'}).join('')}
-  function sg(l,o){o=o||{};return'<p><b>'+l+'</b> RSRP '+esc(o.rsrp||'-')+' dBm \u00b7 RSRQ '+esc(o.rsrq||'-')+' dB \u00b7 SINR '+esc(o.sinr||'-')+' dB</p>'+im(o.shots)}
-  S.floors.forEach(function(f){h+='<div class="card"><h2>'+esc(f.label)+' \u2014 '+esc(f.cov)+'</h2>'+sg('4G',f.g4)+sg('5G',f.g5)+'<p>Unit location: '+esc(f.loc||'-')+'</p><p>'+esc(f.rem||'-').replace(/\n/g,'<br>')+'</p>'+im(f.photos)+'</div>'});
-  h+='<div class="card"><h2>Customer feedback</h2>'+esc(S.fb.name||'-')+' \u00b7 Rating '+(S.fb.rating||'-')+'/5<p>'+esc(S.fb.comments||'').replace(/\n/g,'<br>')+'</p></div>';
+  function sg(l,o){o=o||{};return'<p><b>'+l+'</b> RSRP '+esc(o.rsrp||'-')+' dBm \u00b7 RSRQ '+esc(o.rsrq||'-')+' dB \u00b7 SINR '+esc(o.sinr||'-')+' dB</p><p>'+esc(resText(o)).replace(/\n/g,'<br>')+'</p>'+im(o.shots)}
+  S.floors.forEach(function(f){h+='<div class="card"><h2>'+esc(f.label)+' \u2014 '+esc(f.cov)+(f.sid?' \u00b7 Site ID '+esc(f.sid):'')+'</h2>'+sg('4G',f.g4)+sg('5G',f.g5)+'<p>Unit location: '+esc(f.loc||'-')+'</p><p>'+esc(f.rem||'-').replace(/\n/g,'<br>')+'</p>'+im(f.photos)+'</div>'});
+  h+='<div class="card"><h2>Customer feedback</h2>'+esc(S.fb.name||'-')+'<p>'+esc(S.fb.comments||'').replace(/\n/g,'<br>')+'</p></div>';
   h+='<div class="card"><h2>Engineer final remark</h2><p>'+esc((S.eng&&S.eng.remark)||'').replace(/\n/g,'<br>')+'</p></div>';
   $('rep').innerHTML=h;$('rep').style.display='block';$('rep').scrollIntoView({behavior:'smooth'});
   $('msg').textContent='Report preview is below.';
@@ -234,30 +312,33 @@ async function buildPdf(){
   function tx(t,sz,b){d.setFont('helvetica',b?'bold':'normal');d.setFontSize(sz);var lh=sz*0.45;d.splitTextToSize(cl(t),W-2*M).forEach(function(l){chk(lh);d.text(l,M,y+lh*0.8);y+=lh});y+=1.5}
   function hr(){chk(4);d.setDrawColor(190);d.line(M,y,W-M,y);y+=4}
   var s=S.site;
-  d.addImage(LOGO,'PNG',M,y,14,14);d.setFont('helvetica','bold');d.setFontSize(18);d.text('Airtel Survey Report',M+18,y+10);y+=20;
+  d.addImage(LOGO,'PNG',M,y,14,14);d.setFont('helvetica','bold');d.setFontSize(18);d.text('Survey Report',M+18,y+10);y+=20;
   tx('Sr No: '+(s.sr||'-')+'   Name: '+(s.name||'-'),11,1);
-  tx('Customer: '+(s.cust||'-')+'   Surveyor: '+(s.surv||'-'),10);
-  tx('Date: '+(s.date||'-')+'   eNB ID: '+(s.enb||'-'),10);
+  tx('Customer: '+(s.cust||'-')+'   Engineer: '+(s.surv||'-'),10);
+  tx('Date: '+(s.date||'-')+'   Site ID: '+(s.sid||'-')+'   eNB ID: '+(s.enb||'-'),10);
   tx('Latitude: '+(s.lat||'-')+'   Longitude: '+(s.lng||'-'),10);
   hr();
   async function grid(arr,ch){
-    var cw=(W-2*M-8)/3,col=0;
+    var x=M,started=false;
     for(var j=0;j<arr.length;j++){
-      var dm=await dims(arr[j]);
-      if(col==0)chk(ch+4);
-      var sc=Math.min(cw/dm[0],ch/dm[1]);
-      d.addImage(arr[j],'JPEG',M+col*(cw+4),y,dm[0]*sc,dm[1]*sc);
-      if(++col==3){col=0;y+=ch+4}
+      var dm=await dims(arr[j]),w=dm[0]*ch/dm[1];
+      if(w>W-2*M)w=W-2*M;
+      var h=dm[1]*w/dm[0];
+      if(!started){chk(ch+1);started=true}
+      else if(x+w>W-M+0.01){x=M;y+=ch+1;chk(ch+1)}
+      d.addImage(arr[j],'JPEG',x,y,w,h);
+      x+=w;
     }
-    if(col>0)y+=ch+4;
+    if(started)y+=ch+3;
   }
   for(var i=0;i<S.floors.length;i++){
     var f=S.floors[i];chk(40);
-    tx(f.label+' - Coverage: '+f.cov,12,1);
+    tx(f.label+' - Coverage: '+f.cov+(f.sid?'   Site ID: '+f.sid:''),12,1);
     var gs=[['4G',f.g4],['5G',f.g5]];
     for(var q=0;q<2;q++){
       var o=gs[q][1]||{};
       tx(gs[q][0]+':  RSRP '+(o.rsrp||'-')+' dBm   RSRQ '+(o.rsrq||'-')+' dB   SINR '+(o.sinr||'-')+' dB',10,1);
+      if(o.dl!=null||o.vs!=null)tx(resText(o),9);
       await grid(o.shots||[],95);
     }
     tx('Proposed unit location: '+(f.loc||'-'),10);
@@ -266,7 +347,7 @@ async function buildPdf(){
     hr();
   }
   tx('Customer feedback',12,1);
-  tx('Contact: '+(S.fb.name||'-')+'   Rating: '+(S.fb.rating||'-')+'/5',10);
+  tx('Contact: '+(S.fb.name||'-'),10);
   tx(S.fb.comments||'-',10);
   hr();
   tx('Engineer final remark',12,1);
@@ -290,8 +371,9 @@ function doPdf(){
   if(!DL){say('PDF download is not available in this view. Open the survey in the Claude app or a browser.');return}
   busy=true;say('Generating PDF...');
   buildPdf().then(function(blob){
-    var nm=cl((S.site.sr?S.site.sr+'-':'')+(S.site.name||'site')).replace(/[^\w-]+/g,'_');
-    return DL.save({filename:'Airtel-Survey-'+nm+'.pdf',data:blob});
+    var sv=S.site;
+    var nm=[sv.sr,sv.name,sv.cust].map(function(x){return cl(x||'').trim().replace(/[^\w-]+/g,'_').replace(/^_+|_+$/g,'')}).filter(Boolean).join('_')||'Survey_Report';
+    return DL.save({filename:nm+'.pdf',data:blob});
   }).then(function(){say('PDF ready. Tap New to start a fresh survey.')},function(e){say(e&&e.code=='declined'?'Save cancelled.':'Could not create the PDF ('+((e&&(e.code||e.message))||'error')+').')}).then(function(){busy=false});
 }
 $('pdf').onclick=doPdf;
